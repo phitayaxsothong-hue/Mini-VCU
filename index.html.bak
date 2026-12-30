@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="th" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>การศึกษาโลจิก VCU ของ Nissan LEAF ZE1 และการจำลองการสื่อสาร CAN Bus</title>
+
+  <!-- Google Fonts: Noto Sans Thai (ภาษาไทย) + Inter (ภาษาอังกฤษและตัวเลข) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans Thai"', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          },
+          colors: {
+            brand: {
+              blue: '#2563EB',
+              green: '#00A859',
+              surface: '#F7F7F8',
+              border: '#E5E7EB',
+              ink: '#1A1A1A',
+              muted: '#4B5563',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans Thai', sans-serif;
+      background-color: #FFFFFF;
+      color: #1A1A1A;
+      font-size: 0.97rem;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #F7F7F8; }
+    ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+
+    /* Interactive button tactile press */
+    .btn-press {
+      transition: transform 0.12s ease, background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-press:active {
+      transform: scale(0.97);
+    }
+
+    /* Accordion smooth transition */
+    .accordion-content {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.25s ease-out;
+    }
+    .accordion-content.open {
+      grid-template-rows: 1fr;
+    }
+    .accordion-inner {
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="bg-white text-[#1A1A1A] selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- ===================================================================== -->
+  <!-- STICKY NAVBAR (แถบนำทางด้านบนแบบมินิมอล)                             -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB]">
+    <div class="max-w-[920px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <a href="#top" class="flex items-center gap-2 font-semibold text-sm sm:text-base tracking-tight text-[#1A1A1A] shrink-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#00A859] inline-block"></span>
+        <span>VCU & CAN Bus Simulation <span class="text-[#2563EB]"></span></span>
+      </a>
+
+      <!-- Desktop Nav Links -->
+      <nav class="hidden md:flex items-center gap-1 text-sm font-medium text-[#4B5563]">
+        <a href="#overview" class="px-3 py-1.5 rounded-lg hover:bg-[#F7F7F8] hover:text-[#1A1A1A] transition">ภาพรวม</a>
+        <a href="#vcu-logic" class="px-3 py-1.5 rounded-lg hover:bg-[#F7F7F8] hover:text-[#1A1A1A] transition">ระบบ VCU</a>
+        <a href="#simulator" class="px-3 py-1.5 rounded-lg hover:bg-[#F7F7F8] hover:text-[#1A1A1A] transition">ตัวจำลอง & ผลทดสอบ</a>
+        <a href="#gallery" class="px-3 py-1.5 rounded-lg hover:bg-[#F7F7F8] hover:text-[#1A1A1A] transition">แกลเลอรี</a>
+        <a href="#references" class="px-3 py-1.5 rounded-lg hover:bg-[#F7F7F8] hover:text-[#1A1A1A] transition">CAN & อ้างอิง</a>
+      </nav>
+
+      <!-- Mobile Menu Button -->
+      <button id="mobileMenuBtn" aria-label="เปิดเมนูนำทาง" class="md:hidden p-2 rounded-lg text-[#4B5563] hover:bg-[#F7F7F8]">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Mobile Dropdown Nav -->
+    <div id="mobileMenu" class="hidden md:hidden border-t border-[#E5E7EB] bg-white px-4 py-3 space-y-1 text-sm font-medium text-[#4B5563]">
+      <a href="#overview" class="mobile-link block px-3 py-2 rounded-lg hover:bg-[#F7F7F8]">ภาพรวม</a>
+      <a href="#vcu-logic" class="mobile-link block px-3 py-2 rounded-lg hover:bg-[#F7F7F8]">ระบบ VCU</a>
+      <a href="#simulator" class="mobile-link block px-3 py-2 rounded-lg hover:bg-[#F7F7F8]">ตัวจำลอง & ผลทดสอบ</a>
+      <a href="#gallery" class="mobile-link block px-3 py-2 rounded-lg hover:bg-[#F7F7F8]">แกลเลอรี</a>
+      <a href="#references" class="mobile-link block px-3 py-2 rounded-lg hover:bg-[#F7F7F8]">CAN & อ้างอิง</a>
+    </div>
+  </header>
+
+  <main id="top" class="max-w-[920px] mx-auto px-4 sm:px-6 pb-20">
+
+    <!-- ===================================================================== -->
+    <!-- 1. HERO SECTION                                                       -->
+    <!-- ===================================================================== -->
+    <section class="pt-10 sm:pt-14 pb-10">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-100 text-[#2563EB] text-xs font-semibold tracking-wider uppercase mb-4">
+        <span>MINI PROJECT</span>
+        <span class="text-blue-300">•</span>
+        <span>ELECTRICAL ENGINEERING</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-[#1A1A1A] leading-tight mb-4">
+        การศึกษาโลจิก VCU ของ Nissan LEAF ZE1<br class="hidden sm:inline" /> และการจำลองการสื่อสาร CAN Bus
+      </h1>
+
+      <p class="text-base sm:text-lg text-[#4B5563] max-w-3xl mb-6 leading-relaxed">
+        สร้างแบบจำลองระบบควบคุมยานพาหนะไฟฟ้า 4 ส่วน (Key, Power, Gear, Torque) ด้วย MATLAB/Simulink & Stateflow และจำลองการรับส่งข้อมูลผ่าน Virtual CAN Bus 500 kbps ตามฐานข้อมูล DBC เพื่อตรวจสอบเงื่อนไขความปลอดภัยและความถูกต้องของสัญญาณ
+      </p>
+
+      <!-- Tech Stack Badges -->
+      <div class="flex flex-wrap gap-2 mb-8">
+        <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#F7F7F8] border border-[#E5E7EB] text-[#1A1A1A]">MATLAB / Simulink</span>
+        <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#F7F7F8] border border-[#E5E7EB] text-[#1A1A1A]">Stateflow</span>
+        <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#F7F7F8] border border-[#E5E7EB] text-[#1A1A1A]">Vehicle Network Toolbox</span>
+        <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#F7F7F8] border border-[#E5E7EB] text-[#1A1A1A]">Virtual CAN Bus (500 kbps)</span>
+        <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#F7F7F8] border border-[#E5E7EB] text-[#1A1A1A]">EV-can_ZE1.dbc</span>
+        <span class="px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 border border-emerald-200 text-[#00A859]">Nissan LEAF ZE1</span>
+      </div>
+    </section>
+
+    <hr class="border-[#E5E7EB]" />
+
+    <!-- ===================================================================== -->
+    <!-- 2. SYSTEM OVERVIEW & SIDE-BY-SIDE MATLAB COMPARISON                   -->
+    <!-- ===================================================================== -->
+    <section id="overview" class="py-12 scroll-mt-16">
+      <div class="mb-6">
+        <span class="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">01 / System Overview &amp; MATLAB Comparison</span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-[#1A1A1A] mt-1">ภาพรวมระบบและเปรียบเทียบกับแบบจำลอง MATLAB</h2>
+        <p class="text-[#4B5563] mt-2">
+         
+        </p>
+      </div>
+
+      <!-- 2-Column Side-by-Side Comparison -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8">
+        <!-- Left: Clean Architecture Diagram (SVG) -->
+        <div class="rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8] p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold text-[#1A1A1A]">ผังสถาปัตยกรรมระบบ (Architecture)</span>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-[#00A859] border border-emerald-200">CAN 500 kbps</span>
+          </div>
+          <div class="w-full aspect-video bg-white rounded-xl border border-[#E5E7EB] p-2 flex items-center justify-center overflow-hidden">
+            <svg viewBox="0 0 600 340" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+              <!-- Driver Inputs -->
+              <rect x="14" y="34" width="128" height="196" rx="12" fill="#F7F7F8" stroke="#E5E7EB" stroke-width="1.5"/>
+              <text x="78" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="#1A1A1A">Driver Inputs</text>
+              <rect x="24" y="70" width="108" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+              <text x="78" y="87" text-anchor="middle" font-size="10" fill="#4B5563">Power / Key</text>
+              <rect x="24" y="104" width="108" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+              <text x="78" y="121" text-anchor="middle" font-size="10" fill="#4B5563">Brake Pedal</text>
+              <rect x="24" y="138" width="108" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+              <text x="78" y="155" text-anchor="middle" font-size="10" fill="#4B5563">Shift (P/R/N/D/B)</text>
+              <rect x="24" y="172" width="108" height="26" rx="6" fill="#EFF6FF" stroke="#BFDBFE"/>
+              <text x="78" y="189" text-anchor="middle" font-size="10" fill="#2563EB">APP % &amp; Cap</text>
+
+              <!-- Arrow Inputs -> VCU -->
+              <line x1="142" y1="132" x2="170" y2="132" stroke="#4B5563" stroke-width="2"/>
+              <polygon points="170,127 179,132 170,137" fill="#4B5563"/>
+
+              <!-- VCU Control Model -->
+              <rect x="180" y="24" width="248" height="216" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+              <text x="304" y="47" text-anchor="middle" font-size="12" font-weight="700" fill="#1D4ED8">VCU Control Model (Simulink)</text>
+
+              <rect x="194" y="60" width="104" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+              <text x="246" y="79" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">1. Key Control</text>
+              <text x="246" y="95" text-anchor="middle" font-size="9" fill="#4B5563">OFF→ACC→ON</text>
+              <text x="246" y="108" text-anchor="middle" font-size="9" font-weight="600" fill="#00A859">→ READY (3)</text>
+
+              <rect x="310" y="60" width="104" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+              <text x="362" y="79" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">2. Power Control</text>
+              <text x="362" y="95" text-anchor="middle" font-size="9" fill="#4B5563">Precharge Seq.</text>
+              <text x="362" y="108" text-anchor="middle" font-size="9" fill="#4B5563">Main 1/2 Relays</text>
+
+              <rect x="194" y="128" width="104" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+              <text x="246" y="147" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">3. Gear Control</text>
+              <text x="246" y="163" text-anchor="middle" font-size="9" fill="#4B5563">Shift-by-Wire</text>
+              <text x="246" y="176" text-anchor="middle" font-size="9" fill="#4B5563">Brake &amp; Speed Lock</text>
+
+              <rect x="310" y="128" width="104" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+              <text x="362" y="147" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">4. Torque Control</text>
+              <text x="362" y="163" text-anchor="middle" font-size="9" fill="#4B5563">110 kW / 320 N·m</text>
+              <text x="362" y="176" text-anchor="middle" font-size="9" fill="#4B5563">min(Base, Cap)</text>
+
+              <!-- Drive Permission Gate -->
+              <rect x="194" y="198" width="220" height="30" rx="8" fill="#1A1A1A"/>
+              <text x="304" y="217" text-anchor="middle" font-size="10" font-weight="600" fill="#FFFFFF">Drive Permission: READY ∧ Gear D ∧ HV</text>
+
+              <!-- Arrows VCU <-> CAN -->
+              <line x1="458" y1="86" x2="436" y2="86" stroke="#00A859" stroke-width="2"/>
+              <polygon points="436,81 428,86 436,91" fill="#00A859"/>
+              <line x1="428" y1="178" x2="450" y2="178" stroke="#2563EB" stroke-width="2"/>
+              <polygon points="450,173 458,178 450,183" fill="#2563EB"/>
+
+              <!-- Inverter RX -->
+              <rect x="458" y="42" width="128" height="82" rx="12" fill="#F7F7F8" stroke="#E5E7EB" stroke-width="1.5"/>
+              <text x="522" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#1A1A1A">Inverter (Sim)</text>
+              <text x="522" y="79" text-anchor="middle" font-size="9" fill="#4B5563">ส่งรอบมอเตอร์กลับ</text>
+              <rect x="470" y="90" width="104" height="24" rx="6" fill="#ECFDF5" stroke="#A7F3D0"/>
+              <text x="522" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="#00A859">CAN RX • 0x1DA</text>
+
+              <!-- CAN Monitor TX -->
+              <rect x="458" y="142" width="128" height="82" rx="12" fill="#F7F7F8" stroke="#E5E7EB" stroke-width="1.5"/>
+              <text x="522" y="164" text-anchor="middle" font-size="11" font-weight="700" fill="#1A1A1A">CAN Monitor</text>
+              <text x="522" y="179" text-anchor="middle" font-size="9" fill="#4B5563">รับแรงบิด + CRC8</text>
+              <rect x="470" y="190" width="104" height="24" rx="6" fill="#EFF6FF" stroke="#BFDBFE"/>
+              <text x="522" y="206" text-anchor="middle" font-size="10" font-weight="700" fill="#2563EB">CAN TX • 0x1D4</text>
+
+              <!-- Bottom Virtual CAN Bus Bar -->
+              <rect x="14" y="264" width="572" height="54" rx="12" fill="#F7F7F8" stroke="#E5E7EB" stroke-width="1.5"/>
+              <text x="300" y="286" text-anchor="middle" font-size="11" font-weight="700" fill="#1A1A1A">Virtual CAN Bus (EV-can_ZE1.dbc • Standard 11-bit ID)</text>
+              <text x="300" y="304" text-anchor="middle" font-size="10" fill="#4B5563">5 Messages: 0x1DA (Motor) • 0x1DB (Battery) • 0x1DC (Power Limit) • 0x55A (Temp) • 0x1D4 (Torque Cmd)</text>
+            </svg>
+          </div>
+          <p class="text-xs text-[#4B5563] mt-3">แสดงเส้นทางสัญญาณจากผู้ขับขี่เข้าสู่ VCU 4 ส่วน และการเชื่อมต่อ Virtual CAN Bus</p>
+        </div>
+
+        <!-- Right: Real MATLAB Simulink Image (images/hero.png) -->
+        <div class="rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8] p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold text-[#1A1A1A]">ภาพจำลองจริงจาก MATLAB Simulink</span>
+            <span class="text-[11px] font-mono text-[#4B5563]">VCU_Simple_Integration.slx</span>
+          </div>
+          <div
+            onclick="openImageLightbox('ภาพจำลองจริงจาก MATLAB Simulink (VCU_Simple_Integration.slx)', 'แบบจำลองรวมระบบ VCU ทั้ง 4 ส่วน (Key, Power, Gear, Torque) พร้อม Drive Permission Gate', 'hero')"
+            class="group w-full aspect-video bg-white rounded-xl border border-[#E5E7EB] relative flex items-center justify-center overflow-hidden cursor-pointer hover:border-[#2563EB] transition"
+          >
+            <img
+              id="img-slot-hero"
+              src="images/hero.png"
+              alt="ภาพจำลองจริงจาก MATLAB Simulink (VCU_Simple_Integration.slx)"
+              class="w-full h-full object-contain p-2 transition duration-200 group-hover:scale-[1.02]"
+              onload="handleImgLoad(this, 'hero')"
+              onerror="handleImgError(this, 'hero')"
+            />
+            <!-- Hover Replace Button (visible when image is loaded) -->
+            <button
+              type="button"
+              id="replace-btn-hero"
+              onclick="event.stopPropagation(); triggerSlotUpload('hero')"
+              class="hidden group-hover:inline-flex items-center gap-1 absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[#1A1A1A]/85 hover:bg-[#1A1A1A] text-white text-xs font-medium shadow-sm backdrop-blur-sm transition"
+            >
+              เปลี่ยนรูป
+            </button>
+            <!-- Fallback Placeholder with File Picker -->
+            <div id="fallback-hero" class="hidden absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-[#F7F7F8]">
+              <div class="w-10 h-10 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-center mb-2 text-[#2563EB] shadow-sm">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                </svg>
+              </div>
+              <div class="text-xs font-semibold text-[#1A1A1A]">รอภาพจาก MATLAB Simulink</div>
+              <div class="mt-1 px-2.5 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[11px] text-[#4B5563]">images/hero.png</div>
+              <button
+                type="button"
+                onclick="event.stopPropagation(); triggerSlotUpload('hero')"
+                class="btn-press mt-3 px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+              >
+                เลือกรูป .png จากเครื่อง
+              </button>
+            </div>
+          </div>
+          <p class="text-xs text-[#4B5563] mt-3">คลิกที่ภาพเพื่อขยายดูรายละเอียดบล็อก หรือกดปุ่มเพื่อเลือกรูปจากเครื่อง</p>
+        </div>
+      </div>
+
+      <!-- Concise 4-Bullet Summary of VCU Logic -->
+      <div id="vcu-logic" class="scroll-mt-20 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+          <div class="font-bold text-sm text-[#1A1A1A] mb-1">1. Key ON/OFF Control</div>
+          <p class="text-xs text-[#4B5563]">แยกโหมดการทำงานของรถ (ปิด / ไฟอุปกรณ์ / เปิดระบบ / พร้อมขับ) โดยดักจังหวะที่กดปุ่ม Power ทีละครั้ง แล้วเช็กว่าเหยียบเบรกอยู่ไหมและมีกุญแจถูกต้องหรือเปล่า</p>
+        </div>
+        <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+          <div class="font-bold text-sm text-[#1A1A1A] mb-1">2. Power ON/OFF &amp; Precharge</div>
+          <p class="text-xs text-[#4B5563]">สั่งเปิด Main Relay 2 และ Precharge Relay เพื่อลดกระแสกระชากก่อนสลับเข้า Main Relay 1 เมื่อ Inverter ยืนยันพร้อม</p>
+        </div>
+        <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+          <div class="font-bold text-sm text-[#1A1A1A] mb-1">3. Gear Control (Shift-by-Wire)</div>
+          <p class="text-xs text-[#4B5563]">ควบคุมการเลือกตำแหน่งเกียร์ P, R, N, D และ B โดยระบบจะตรวจสอบความปลอดภัยก่อนอนุญาตให้เปลี่ยนเกียร์</p>
+        </div>
+        <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+          <div class="font-bold text-sm text-[#1A1A1A] mb-1">4. Torque Control &amp; CAN 0x1D4</div>
+          <p class="text-xs text-[#4B5563]">คำนวณและควบคุมแรงบิดของมอเตอร์ให้เหมาะสมกับความต้องการในการขับขี่ โดยกำหนดกำลังสูงสุดไว้ที่ 110 kW และแรงบิดสูงสุด 320 N·m พร้อมจำกัดแรงบิดไม่ให้เกินค่าที่ระบบภายนอกกำหนด และอนุญาตให้จ่ายเฉพาะเมื่อ READY + เกียร์ D + HV Ready เท่านั้น</p>
+        </div>
+      </div>
+    </section>
+
+    <hr class="border-[#E5E7EB]" />
+
+    <!-- ===================================================================== -->
+    <!-- 3. INTERACTIVE MINI-SIMULATOR + TEST CASES                            -->
+    <!-- ===================================================================== -->
+    <section id="simulator" class="py-12 scroll-mt-16">
+      <div class="mb-6">
+        <span class="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">02 / Interactive Demo &amp; Test Results</span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-[#1A1A1A] mt-1">ตัวจำลองลอจิก VCU &amp; ผลการทดสอบ</h2>
+        <p class="text-[#4B5563] mt-2">
+          <span class="font-mono text-sm"></span> 
+        </p>
+      </div>
+
+      <!-- 3A: INTERACTIVE SIMULATOR -->
+      <div class="rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8] p-4 sm:p-6 mb-10">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 class="font-bold text-lg text-[#1A1A1A]">Interactive VCU &amp; CAN Simulator</h3>
+            <p class="text-xs text-[#4B5563]">เลือก Preset กรณีทดสอบ หรือปรับสวิตช์และสไลเดอร์เพื่อดูการตอบสนองของลอจิก</p>
+          </div>
+          <button id="simResetBtn" class="btn-press self-start sm:self-auto px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-[#E5E7EB] text-[#4B5563] hover:text-[#1A1A1A] hover:border-gray-300">
+            รีเซ็ตค่าเริ่มต้น
+          </button>
+        </div>
+
+        <!-- Preset Buttons -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-6">
+          <button onclick="applyPreset(1)" class="btn-press text-left px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#2563EB] hover:bg-blue-50/40 text-xs">
+            <div class="font-semibold text-[#2563EB]">กรณี 1: ทำงานปกติ</div>
+            <div class="text-[#4B5563] mt-0.5">READY • D • 160→70 N·m</div>
+          </button>
+          <button onclick="applyPreset(2)" class="btn-press text-left px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#2563EB] hover:bg-blue-50/40 text-xs">
+            <div class="font-semibold text-[#1A1A1A]">กรณี 2: ไฟ HV ไม่พร้อม</div>
+            <div class="text-[#4B5563] mt-0.5">Inverter Ready = 0 → 0 N·m</div>
+          </button>
+          <button onclick="applyPreset(3)" class="btn-press text-left px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#2563EB] hover:bg-blue-50/40 text-xs">
+            <div class="font-semibold text-[#1A1A1A]">กรณี 3: ไม่เหยียบเบรก</div>
+            <div class="text-[#4B5563] mt-0.5">Brake Interlock → เตือน</div>
+          </button>
+          <button onclick="applyPreset(4)" class="btn-press text-left px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#2563EB] hover:bg-blue-50/40 text-xs">
+            <div class="font-semibold text-[#1A1A1A]">กรณี 4: ไฟ HV หลุด</div>
+            <div class="text-[#4B5563] mt-0.5">ตัดแรงบิด 70→0 N·m ทันที</div>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Controls (Left) -->
+          <div class="lg:col-span-6 space-y-4 bg-white p-4 sm:p-5 rounded-xl border border-[#E5E7EB]">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">Driver &amp; System Inputs</div>
+
+            <!-- Power Button + Toggles -->
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnPower" class="btn-press px-4 py-2 rounded-xl bg-[#2563EB] text-white text-sm font-semibold shadow-sm hover:bg-blue-700">
+                กดปุ่ม Power (Rising Edge)
+              </button>
+              <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB] text-xs font-medium cursor-pointer select-none">
+                <input id="chkBrake" type="checkbox" class="accent-[#2563EB] w-4 h-4" checked />
+                <span>Brake Pressed</span>
+              </label>
+              <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB] text-xs font-medium cursor-pointer select-none">
+                <input id="chkKey" type="checkbox" class="accent-[#2563EB] w-4 h-4" checked />
+                <span>Key Valid</span>
+              </label>
+              <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB] text-xs font-medium cursor-pointer select-none">
+                <input id="chkInv" type="checkbox" class="accent-[#00A859] w-4 h-4" checked />
+                <span>Inverter Ready</span>
+              </label>
+            </div>
+
+            <!-- Gear Selector & Speed -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <div class="text-xs font-medium text-[#4B5563] mb-1.5">คำสั่งเลือกเกียร์ (Shift-by-Wire)</div>
+                <div class="grid grid-cols-5 gap-1.5">
+                  <button onclick="requestGear('P')" class="gear-btn btn-press py-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] font-bold text-sm hover:border-[#2563EB]">P</button>
+                  <button onclick="requestGear('R')" class="gear-btn btn-press py-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] font-bold text-sm hover:border-[#2563EB]">R</button>
+                  <button onclick="requestGear('N')" class="gear-btn btn-press py-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] font-bold text-sm hover:border-[#2563EB]">N</button>
+                  <button onclick="requestGear('D')" class="gear-btn btn-press py-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] font-bold text-sm hover:border-[#2563EB]">D</button>
+                  <button onclick="requestGear('B')" class="gear-btn btn-press py-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] font-bold text-sm hover:border-[#2563EB]">B</button>
+                </div>
+              </div>
+              <div>
+                <div class="text-xs font-medium text-[#4B5563] mb-1.5">ความเร็วรถจำลอง (km/h)</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button onclick="setSpeed(0)" id="spd0" class="btn-press py-2 rounded-lg border text-xs font-semibold">0</button>
+                  <button onclick="setSpeed(10)" id="spd10" class="btn-press py-2 rounded-lg border text-xs font-semibold">+10</button>
+                  <button onclick="setSpeed(-10)" id="spdNeg10" class="btn-press py-2 rounded-lg border text-xs font-semibold">-10</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sliders: APP, RPM, CAP -->
+            <div class="space-y-3 pt-1">
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="font-medium text-[#4B5563]">คันเร่ง (APP)</span>
+                  <span class="font-mono font-semibold text-[#1A1A1A]"><span id="valApp">50</span>%</span>
+                </div>
+                <input id="sldApp" type="range" min="0" max="100" step="5" value="50" class="w-full accent-[#2563EB] cursor-pointer" />
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="font-medium text-[#4B5563]">รอบมอเตอร์จาก CAN 0x1DA (RPM)</span>
+                  <span class="font-mono font-semibold text-[#1A1A1A]"><span id="valRpm">1000</span> rpm</span>
+                </div>
+                <input id="sldRpm" type="range" min="0" max="8000" step="200" value="1000" class="w-full accent-[#2563EB] cursor-pointer" />
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="font-medium text-[#4B5563]">เพดานแรงบิดภายนอก (External Cap)</span>
+                  <span class="font-mono font-semibold text-[#1A1A1A]"><span id="valCap">320</span> N·m</span>
+                </div>
+                <input id="sldCap" type="range" min="70" max="320" step="10" value="320" class="w-full accent-[#2563EB] cursor-pointer" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Outputs (Right) -->
+          <div class="lg:col-span-6 flex flex-col justify-between gap-4 bg-white p-4 sm:p-5 rounded-xl border border-[#E5E7EB]">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">Real-Time VCU Status</span>
+                <span id="outDrivePerm" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600">Drive Inhibited</span>
+              </div>
+
+              <!-- Key State & Gear -->
+              <div class="grid grid-cols-2 gap-3 mb-3">
+                <div class="p-3 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+                  <div class="text-[11px] text-[#4B5563]">Key State</div>
+                  <div id="outKeyState" class="text-lg font-bold text-[#1A1A1A] mt-0.5">OFF (0)</div>
+                </div>
+                <div class="p-3 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] text-[#4B5563]">Gear Position</span>
+                    <span id="outWarningBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">WARNING</span>
+                  </div>
+                  <div id="outGear" class="text-lg font-bold text-[#1A1A1A] mt-0.5">P (Park)</div>
+                </div>
+              </div>
+
+              <!-- Relays -->
+              <div class="grid grid-cols-3 gap-2 mb-3">
+                <div class="p-2.5 rounded-lg bg-[#F7F7F8] border border-[#E5E7EB] text-center">
+                  <div class="text-[11px] text-[#4B5563]">Main Relay 1</div>
+                  <div id="outMain1" class="text-xs font-bold mt-1 text-gray-400">OFF</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#F7F7F8] border border-[#E5E7EB] text-center">
+                  <div class="text-[11px] text-[#4B5563]">Main Relay 2</div>
+                  <div id="outMain2" class="text-xs font-bold mt-1 text-gray-400">OFF</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#F7F7F8] border border-[#E5E7EB] text-center">
+                  <div class="text-[11px] text-[#4B5563]">Precharge</div>
+                  <div id="outPrecharge" class="text-xs font-bold mt-1 text-gray-400">OFF</div>
+                </div>
+              </div>
+
+              <!-- Torque Readout -->
+              <div class="grid grid-cols-2 gap-3 mb-3">
+                <div class="p-3 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+                  <div class="text-[11px] text-[#4B5563]">Calculated Torque</div>
+                  <div class="text-lg font-bold font-mono text-[#1A1A1A] mt-0.5"><span id="outCalcTorque">0.0</span> <span class="text-xs font-sans font-normal text-[#4B5563]">N·m</span></div>
+                </div>
+                <div class="p-3 rounded-xl bg-blue-50/60 border border-blue-200">
+                  <div class="text-[11px] text-[#2563EB] font-medium">Final Torque Command</div>
+                  <div class="text-lg font-bold font-mono text-[#2563EB] mt-0.5"><span id="outFinalTorque">0.0</span> <span class="text-xs font-sans font-normal text-blue-600">N·m</span></div>
+                </div>
+              </div>
+
+              <!-- Status Note -->
+              <p id="simStatusMsg" class="text-xs text-[#4B5563] bg-[#F7F7F8] px-3 py-2 rounded-lg border border-[#E5E7EB]">
+                พร้อมทดสอบ: กดปุ่ม Power (ขณะเหยียบเบรก + Key Valid) เพื่อเข้าสู่ READY
+              </p>
+            </div>
+
+            <!-- Live CAN Frame 0x1D4 -->
+            <div class="p-3 rounded-xl bg-[#1A1A1A] text-white">
+              <div class="flex items-center justify-between text-[11px] text-gray-300 mb-1.5">
+                <span class="font-semibold">CAN TX Frame • ID <span class="text-blue-400 font-mono">0x1D4</span> (DLC 8)</span>
+                <span class="font-mono text-emerald-400">Raw: <span id="outCanRaw">0</span> (×0.25 N·m)</span>
+              </div>
+              <div id="outCanHex" class="font-mono text-xs sm:text-sm tracking-wider bg-black/40 px-3 py-2 rounded-lg text-center text-blue-200">
+                00 00 00 00 00 00 8C 00
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3B: TEST CASES TABS -->
+      <div>
+        <div class="flex flex-wrap gap-2 border-b border-[#E5E7EB] pb-3 mb-5" role="tablist">
+          <button onclick="switchTab('tab-int')" id="btn-tab-int" class="tab-btn btn-press px-4 py-2 rounded-xl text-sm font-semibold bg-[#2563EB] text-white">
+            รวมระบบ VCU + CAN (4 กรณี)
+          </button>
+          <button onclick="switchTab('tab-kp')" id="btn-tab-kp" class="tab-btn btn-press px-4 py-2 rounded-xl text-sm font-semibold bg-[#F7F7F8] text-[#4B5563] hover:text-[#1A1A1A]">
+            Key &amp; Power (5 เคส)
+          </button>
+          <button onclick="switchTab('tab-gear')" id="btn-tab-gear" class="tab-btn btn-press px-4 py-2 rounded-xl text-sm font-semibold bg-[#F7F7F8] text-[#4B5563] hover:text-[#1A1A1A]">
+            Gear Control (15 เคส)
+          </button>
+          <button onclick="switchTab('tab-torque')" id="btn-tab-torque" class="tab-btn btn-press px-4 py-2 rounded-xl text-sm font-semibold bg-[#F7F7F8] text-[#4B5563] hover:text-[#1A1A1A]">
+            Torque &amp; CAN Bus
+          </button>
+        </div>
+
+        <!-- TAB 1: VCU + CAN (4 Cases) -->
+        <div id="tab-int" class="tab-panel">
+          <div class="overflow-x-auto rounded-xl border border-[#E5E7EB]">
+            <table class="w-full text-left text-sm border-collapse">
+              <thead class="bg-[#F7F7F8] text-[#4B5563] text-xs uppercase">
+                <tr>
+                  <th class="py-3 px-4 font-semibold">สถานการณ์ทดสอบ</th>
+                  <th class="py-3 px-4 font-semibold">เงื่อนไข / พฤติกรรมที่ตรวจสอบ</th>
+                  <th class="py-3 px-4 font-semibold text-right">VCU สุดท้าย</th>
+                  <th class="py-3 px-4 font-semibold text-right">CAN 0x1D4</th>
+                  <th class="py-3 px-4 font-semibold text-center">ผล</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#E5E7EB] bg-white">
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-[#1A1A1A]">1. ทำงานปกติ</td>
+                  <td class="py-3 px-4 text-[#4B5563]">สตาร์ท → Precharge → READY → เข้า D → เร่ง 50% (160 N·m) → CAP 70 เหลือ 70 N·m</td>
+                  <td class="py-3 px-4 font-mono text-right">70 N·m</td>
+                  <td class="py-3 px-4 font-mono text-right text-[#2563EB] font-semibold">70 N·m</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#00A859] border border-emerald-200">PASS</span></td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-[#1A1A1A]">2. ไฟแรงดันสูงไม่พร้อม</td>
+                  <td class="py-3 px-4 text-[#4B5563]">Inverter Feedback = 0 ตลอดเวลา → ค้าง Precharge, คง OFF, เข้าเกียร์ไม่ได้</td>
+                  <td class="py-3 px-4 font-mono text-right">0 N·m</td>
+                  <td class="py-3 px-4 font-mono text-right text-[#2563EB] font-semibold">0 N·m</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#00A859] border border-emerald-200">PASS</span></td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-[#1A1A1A]">3. ไม่เหยียบเบรกก่อนเข้า D</td>
+                  <td class="py-3 px-4 text-[#4B5563]">ปล่อยเบรกก่อนเลือก D (Brake Interlock) → คงเกียร์ P และ Shift Warning = 1</td>
+                  <td class="py-3 px-4 font-mono text-right">0 N·m</td>
+                  <td class="py-3 px-4 font-mono text-right text-[#2563EB] font-semibold">0 N·m</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#00A859] border border-emerald-200">PASS</span></td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-[#1A1A1A]">4. ไฟ HV หลุดกลางทาง</td>
+                  <td class="py-3 px-4 text-[#4B5563]">สัญญาณไฟแรงสูงหายที่ t = 5.0 s → ตัดสิทธิ์ขับเคลื่อนและลดแรงบิด 70 → 0 N·m ทันที</td>
+                  <td class="py-3 px-4 font-mono text-right">0 N·m</td>
+                  <td class="py-3 px-4 font-mono text-right text-[#2563EB] font-semibold">0 N·m</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#00A859] border border-emerald-200">PASS</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-xs text-[#4B5563] mt-3">
+            * หมายเหตุความแม่นยำ: ค่าคลาดเคลื่อนจากการเข้ารหัสคำสั่งแรงบิดผ่าน CAN เท่ากับ <span class="font-semibold text-[#1A1A1A]">0 N·m</span> และรอบมอเตอร์คลาดเคลื่อนสูงสุด <span class="font-semibold text-[#1A1A1A]">0.5 rpm</span>
+          </p>
+        </div>
+
+        <!-- TAB 2: Key & Power (5 Cases) -->
+        <div id="tab-kp" class="tab-panel hidden">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-bold text-sm">Test 1 • กด Power ไม่เหยียบเบรก</span>
+                <span class="text-xs font-semibold text-[#00A859]">PASS</span>
+              </div>
+              <p class="text-xs text-[#4B5563]">เปลี่ยนสถานะวนลูป OFF → ACC → ON → OFF โดยไม่สั่งจ่ายไฟแรงสูง (Start_event = 0)</p>
+            </div>
+            <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-bold text-sm">Test 2 • เหยียบเบรก + กุญแจถูก</span>
+                <span class="text-xs font-semibold text-[#00A859]">PASS</span>
+              </div>
+              <p class="text-xs text-[#4B5563]">Key Control ส่ง Start_event = 1 ให้ Power Control เริ่มกระบวนการ Precharge</p>
+            </div>
+            <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-bold text-sm">Test 3 • ไม่มีกุญแจ Keyless</span>
+                <span class="text-xs font-semibold text-[#00A859]">PASS</span>
+              </div>
+              <p class="text-xs text-[#4B5563]">แม้เหยียบเบรกและกดปุ่ม Power แต่ Key Valid = 0 ระบบคงสถานะ OFF และไม่จ่ายไฟ HV</p>
+            </div>
+            <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-bold text-sm">Test 4 • เริ่ม Precharge รีเลย์</span>
+                <span class="text-xs font-semibold text-[#00A859]">PASS</span>
+              </div>
+              <p class="text-xs text-[#4B5563]">เมื่อได้รับ Start_event รีเลย์ Main Relay 2 และ Precharge Relay ทำงานพร้อมกัน (ON)</p>
+            </div>
+            <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB] sm:col-span-2">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-bold text-sm">Test 5 • จบกระบวนการ Precharge เมื่อ Inverter ยืนยัน</span>
+                <span class="text-xs font-semibold text-[#00A859]">PASS</span>
+              </div>
+              <p class="text-xs text-[#4B5563]">เมื่อ Inverter Completed = 1 ระบบสลับเข้าสู่ PRECHARGE_DONE: Main Relay 1 = ON, Main Relay 2 = ON และตัด Precharge Relay = OFF</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Gear Control (15 Cases) -->
+        <div id="tab-gear" class="tab-panel hidden">
+          <div class="overflow-x-auto rounded-xl border border-[#E5E7EB]">
+            <table class="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead class="bg-[#F7F7F8] text-[#4B5563] text-xs uppercase">
+                <tr>
+                  <th class="py-2.5 px-3 font-semibold">กลุ่ม</th>
+                  <th class="py-2.5 px-3 font-semibold">Test ID</th>
+                  <th class="py-2.5 px-3 font-semibold">เงื่อนไขการทดสอบ</th>
+                  <th class="py-2.5 px-3 font-semibold">ผลลัพธ์ที่ได้</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#E5E7EB] bg-white">
+                <tr><td class="py-2 px-3 font-semibold text-[#2563EB]" rowspan="4">Brake Interlock</td><td class="py-2 px-3 font-mono">TI-G01</td><td class="py-2 px-3">เหยียบเบรก, สั่งเลือกเกียร์ D</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนจาก P เป็น D</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G02</td><td class="py-2 px-3">เหยียบเบรก, สั่งเลือกเกียร์ R</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนจาก P เป็น R</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G03</td><td class="py-2 px-3">ไม่เหยียบเบรก, สั่งเลือกเกียร์ D</td><td class="py-2 px-3 text-amber-700 font-medium">คงเกียร์ P + แจ้งเตือน</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G04</td><td class="py-2 px-3">ไม่เหยียบเบรก, สั่งเลือกเกียร์ R</td><td class="py-2 px-3 text-amber-700 font-medium">คงเกียร์ P + แจ้งเตือน</td></tr>
+
+                <tr><td class="py-2 px-3 font-semibold text-[#2563EB]" rowspan="4">Park Lock</td><td class="py-2 px-3 font-mono">TI-G09 OFF</td><td class="py-2 px-3">สถานะกุญแจ OFF, สั่งเลือกเกียร์ D</td><td class="py-2 px-3">คงเกียร์ P</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G09 ACC</td><td class="py-2 px-3">สถานะกุญแจ ACC, สั่งเลือกเกียร์ D</td><td class="py-2 px-3">คงเกียร์ P</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G08</td><td class="py-2 px-3">เกียร์ D ขณะจอด, เหยียบเบรก, กดปุ่ม P</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนจาก D เป็น P</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G13</td><td class="py-2 px-3">เกียร์ D ขณะจอด, ปิดระบบ (OFF)</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนเป็น P อัตโนมัติ</td></tr>
+
+                <tr><td class="py-2 px-3 font-semibold text-[#2563EB]" rowspan="4">Shift-by-Wire</td><td class="py-2 px-3 font-mono">TI-G05</td><td class="py-2 px-3">เกียร์ D, เหยียบเบรก, เลือก N ค้างไว้</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนเป็น N เมื่อครบ 1 s</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G12</td><td class="py-2 px-3">เกียร์ D, คันเกียร์คืนตำแหน่ง HOME</td><td class="py-2 px-3">คงเกียร์ D</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G06</td><td class="py-2 px-3">เกียร์ D ขณะเดินหน้า, สั่ง D ซ้ำ</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนจาก D เป็น B</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G07</td><td class="py-2 px-3">เกียร์ B ขณะเดินหน้า, สั่ง D ซ้ำ</td><td class="py-2 px-3 text-[#00A859] font-medium">เปลี่ยนจาก B เป็น D</td></tr>
+
+                <tr><td class="py-2 px-3 font-semibold text-[#2563EB]" rowspan="3">Speed Interlock</td><td class="py-2 px-3 font-mono">TI-G10 FWD</td><td class="py-2 px-3">เดินหน้า 10 km/h, สั่งเกียร์ R</td><td class="py-2 px-3 text-amber-700 font-medium">เปลี่ยนเป็น N + แจ้งเตือน</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G10 REV</td><td class="py-2 px-3">ถอยหลัง 10 km/h, สั่งเกียร์ D</td><td class="py-2 px-3 text-amber-700 font-medium">เปลี่ยนเป็น N + แจ้งเตือน</td></tr>
+                <tr><td class="py-2 px-3 font-mono">TI-G11</td><td class="py-2 px-3">เดินหน้า 10 km/h, กดปุ่ม Gear P</td><td class="py-2 px-3 text-amber-700 font-medium">คงเกียร์ D + แจ้งเตือน</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 4: Torque & CAN Bus -->
+        <div id="tab-torque" class="tab-panel hidden space-y-5">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Torque Summary -->
+            <div class="p-4 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB]">
+              <h4 class="font-bold text-sm text-[#1A1A1A] mb-2">ผลทดสอบ Torque Control (TM-T01–T04, M01–M08)</h4>
+              <ul class="text-xs text-[#4B5563] space-y-1.5 list-disc pl-4">
+                <li><strong class="text-[#1A1A1A]">TM-T01/T03 (คันเร่ง):</strong> ที่ 2,000 rpm เหยียบ 0–100% ได้แรงบิด 0–320 N·m ตรงตามสัดส่วน</li>
+                <li><strong class="text-[#1A1A1A]">TM-T02 (รอบสูง):</strong> ที่ 6,000 rpm เหลือ 175.07 N·m และ 8,000 rpm เหลือ 131.30 N·m (จุดเปลี่ยนกำลัง 110 kW ที่ 3,282.57 rpm)</li>
+                <li><strong class="text-[#1A1A1A]">TM-T04 (เพดาน CAP):</strong> เหยียบ 75% (240 N·m) เมื่อลด CAP เหลือ 80 N·m คำสั่งตัดเหลือ 80 N·m ทันที</li>
+                <li><strong class="text-[#1A1A1A]">TM-M08 (0 rpm):</strong> ล็อกตัวหารขั้นต่ำ 1 rad/s ป้องกันการหารศูนย์ ได้แรงบิด 320 N·m</li>
+              </ul>
+            </div>
+
+            <!-- CAN TX/RX Table -->
+            <div class="rounded-xl border border-[#E5E7EB] overflow-hidden bg-white">
+              <div class="bg-[#F7F7F8] px-4 py-2.5 border-b border-[#E5E7EB] text-xs font-bold text-[#1A1A1A]">
+                ผลทดสอบ CAN Bus แยกระบบ (5 Messages)
+              </div>
+              <table class="w-full text-xs text-left">
+                <thead class="bg-gray-50 text-[#4B5563]">
+                  <tr>
+                    <th class="py-2 px-3">สัญญาณ</th>
+                    <th class="py-2 px-3 text-right">ส่ง (TX)</th>
+                    <th class="py-2 px-3 text-right">รับ (RX)</th>
+                    <th class="py-2 px-3 text-center">ผล</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#E5E7EB]">
+                  <tr><td class="py-2 px-3">Motor Speed (0x1DA)</td><td class="py-2 px-3 text-right font-mono">1,000 rpm</td><td class="py-2 px-3 text-right font-mono">1,000 rpm</td><td class="py-2 px-3 text-center text-[#00A859] font-semibold">ตรงกัน</td></tr>
+                  <tr><td class="py-2 px-3">Battery SOC (0x1DB)</td><td class="py-2 px-3 text-right font-mono">10%</td><td class="py-2 px-3 text-right font-mono">10%</td><td class="py-2 px-3 text-center text-[#00A859] font-semibold">ตรงกัน</td></tr>
+                  <tr><td class="py-2 px-3">Charge Limit (0x1DC)</td><td class="py-2 px-3 text-right font-mono">40 kW</td><td class="py-2 px-3 text-right font-mono">40 kW</td><td class="py-2 px-3 text-center text-[#00A859] font-semibold">ตรงกัน</td></tr>
+                  <tr><td class="py-2 px-3">IGBT Temp (0x55A)</td><td class="py-2 px-3 text-right font-mono">50 °C</td><td class="py-2 px-3 text-right font-mono">50 °C</td><td class="py-2 px-3 text-center text-[#00A859] font-semibold">ตรงกัน</td></tr>
+                  <tr><td class="py-2 px-3">Torque Req (0x1D4)</td><td class="py-2 px-3 text-right font-mono">10 N·m</td><td class="py-2 px-3 text-right font-mono">10 N·m</td><td class="py-2 px-3 text-center text-[#00A859] font-semibold">ตรงกัน</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="border-[#E5E7EB]" />
+
+    <!-- ===================================================================== -->
+    <!-- 4. RESULT GALLERY (แกลเลอรีภาพประกอบ + Modal/Lightbox)                 -->
+    <!-- ===================================================================== -->
+    <section id="gallery" class="py-12 scroll-mt-16">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">03 / MATLAB Simulation Gallery</span>
+          <h2 class="text-2xl sm:text-3xl font-bold text-[#1A1A1A] mt-1">แกลเลอรีแบบจำลองและผลลัพธ์จาก MATLAB</h2>
+          <p class="text-[#4B5563] mt-2 text-sm">
+             <span class="font-mono text-xs bg-[#F7F7F8] px-1.5 py-0.5 rounded border border-[#E5E7EB]"></span> 
+          </p>
+        </div>
+        <button
+          type="button"
+          onclick="document.getElementById('bulkFileInput').click()"
+          class="btn-press shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+          </svg>
+          
+      </div>
+
+      <!-- Inline status feedback for bulk upload (no alert) -->
+      <div id="uploadStatusBanner" class="hidden mb-5 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-[#00A859] font-medium"></div>
+
+      <!-- Hidden File Inputs -->
+      <input type="file" id="singleFileInput" accept="image/*" class="hidden" onchange="handleSingleFileUpload(event)" />
+      <input type="file" id="bulkFileInput" multiple accept="image/*" class="hidden" onchange="handleBulkUpload(event)" />
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- GALLERY CARD 1: images/key_power.png -->
+        <div
+          onclick="openImageLightbox('1. Key & Power Control (VCU_Key_Power_Referenced.slx)', 'แผงปุ่มกดและไฟสถานะจำลองการสตาร์ทและ Precharge จาก MATLAB Simulink', 'key_power')"
+          class="group text-left rounded-xl border border-[#E5E7EB] bg-[#F7F7F8] overflow-hidden hover:border-[#2563EB] transition cursor-pointer"
+        >
+          <div class="aspect-video bg-white relative flex items-center justify-center border-b border-[#E5E7EB] overflow-hidden">
+            <img
+              id="img-slot-key_power"
+              src="images/key_power.png"
+              alt="1. Key & Power Control (VCU_Key_Power_Referenced.slx)"
+              class="w-full h-full object-contain p-2 transition duration-200 group-hover:scale-[1.02]"
+              onload="handleImgLoad(this, 'key_power')"
+              onerror="handleImgError(this, 'key_power')"
+            />
+            <button
+              type="button"
+              id="replace-btn-key_power"
+              onclick="event.stopPropagation(); triggerSlotUpload('key_power')"
+              class="hidden group-hover:inline-flex items-center gap-1 absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[#1A1A1A]/85 hover:bg-[#1A1A1A] text-white text-xs font-medium shadow-sm backdrop-blur-sm transition"
+            >
+              เปลี่ยนรูป
+            </button>
+            <div id="fallback-key_power" class="hidden absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-[#F7F7F8]">
+              <span class="px-2.5 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[11px] text-[#4B5563]">images/key_power.png</span>
+              <button
+                type="button"
+                onclick="event.stopPropagation(); triggerSlotUpload('key_power')"
+                class="btn-press mt-2.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+              >
+                เลือกรูป .png จากเครื่อง
+              </button>
+            </div>
+          </div>
+          <div class="p-4">
+            <div class="font-bold text-sm text-[#1A1A1A] group-hover:text-[#2563EB] transition">1. Key &amp; Power Control</div>
+            <div class="text-xs text-[#4B5563] mt-1">แผงปุ่มกดและไฟสถานะจำลองการสตาร์ทและ Precharge</div>
+            <div class="text-[11px] text-[#6B7280] mt-1 font-mono">VCU_Key_Power_Referenced.slx</div>
+          </div>
+        </div>
+
+        <!-- GALLERY CARD 2: images/gear_control.png -->
+        <div
+          onclick="openImageLightbox('2. Gear Control Stateflow (Gear_Control_Stateflow.slx)', 'แผนภาพ Stateflow ลอจิกเกียร์ Shift-by-Wire P/R/N/D/B และ Interlock', 'gear_control')"
+          class="group text-left rounded-xl border border-[#E5E7EB] bg-[#F7F7F8] overflow-hidden hover:border-[#2563EB] transition cursor-pointer"
+        >
+          <div class="aspect-video bg-white relative flex items-center justify-center border-b border-[#E5E7EB] overflow-hidden">
+            <img
+              id="img-slot-gear_control"
+              src="images/gear_control.png"
+              alt="2. Gear Control Stateflow (Gear_Control_Stateflow.slx)"
+              class="w-full h-full object-contain p-2 transition duration-200 group-hover:scale-[1.02]"
+              onload="handleImgLoad(this, 'gear_control')"
+              onerror="handleImgError(this, 'gear_control')"
+            />
+            <button
+              type="button"
+              id="replace-btn-gear_control"
+              onclick="event.stopPropagation(); triggerSlotUpload('gear_control')"
+              class="hidden group-hover:inline-flex items-center gap-1 absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[#1A1A1A]/85 hover:bg-[#1A1A1A] text-white text-xs font-medium shadow-sm backdrop-blur-sm transition"
+            >
+              เปลี่ยนรูป
+            </button>
+            <div id="fallback-gear_control" class="hidden absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-[#F7F7F8]">
+              <span class="px-2.5 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[11px] text-[#4B5563]">images/gear_control.png</span>
+              <button
+                type="button"
+                onclick="event.stopPropagation(); triggerSlotUpload('gear_control')"
+                class="btn-press mt-2.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+              >
+                เลือกรูป .png จากเครื่อง
+              </button>
+            </div>
+          </div>
+          <div class="p-4">
+            <div class="font-bold text-sm text-[#1A1A1A] group-hover:text-[#2563EB] transition">2. Gear Control Stateflow</div>
+            <div class="text-xs text-[#4B5563] mt-1">แผนภาพ Stateflow ลอจิกเกียร์ Shift-by-Wire P/R/N/D/B และ Interlock</div>
+            <div class="text-[11px] text-[#6B7280] mt-1 font-mono">Gear_Control_Stateflow.slx</div>
+          </div>
+        </div>
+
+        <!-- GALLERY CARD 3: images/torque_control.png -->
+        <div
+          onclick="openImageLightbox('3. Torque Control Model (Torque_Simple_Referenced.slx)', 'บล็อกคำนวณแรงบิดพิกัด 110 kW / 320 N·m และ External Torque Cap', 'torque_control')"
+          class="group text-left rounded-xl border border-[#E5E7EB] bg-[#F7F7F8] overflow-hidden hover:border-[#2563EB] transition cursor-pointer"
+        >
+          <div class="aspect-video bg-white relative flex items-center justify-center border-b border-[#E5E7EB] overflow-hidden">
+            <img
+              id="img-slot-torque_control"
+              src="images/torque_control.png"
+              alt="3. Torque Control Model (Torque_Simple_Referenced.slx)"
+              class="w-full h-full object-contain p-2 transition duration-200 group-hover:scale-[1.02]"
+              onload="handleImgLoad(this, 'torque_control')"
+              onerror="handleImgError(this, 'torque_control')"
+            />
+            <button
+              type="button"
+              id="replace-btn-torque_control"
+              onclick="event.stopPropagation(); triggerSlotUpload('torque_control')"
+              class="hidden group-hover:inline-flex items-center gap-1 absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[#1A1A1A]/85 hover:bg-[#1A1A1A] text-white text-xs font-medium shadow-sm backdrop-blur-sm transition"
+            >
+              เปลี่ยนรูป
+            </button>
+            <div id="fallback-torque_control" class="hidden absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-[#F7F7F8]">
+              <span class="px-2.5 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[11px] text-[#4B5563]">images/torque_control.png</span>
+              <button
+                type="button"
+                onclick="event.stopPropagation(); triggerSlotUpload('torque_control')"
+                class="btn-press mt-2.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+              >
+                เลือกรูป .png จากเครื่อง
+              </button>
+            </div>
+          </div>
+          <div class="p-4">
+            <div class="font-bold text-sm text-[#1A1A1A] group-hover:text-[#2563EB] transition">3. Torque Control Model</div>
+            <div class="text-xs text-[#4B5563] mt-1">บล็อกคำนวณแรงบิดพิกัด 110 kW / 320 N·m และ External Torque Cap</div>
+            <div class="text-[11px] text-[#6B7280] mt-1 font-mono">Torque_Simple_Referenced.slx</div>
+          </div>
+        </div>
+
+        <!-- GALLERY CARD 4: images/can_bus.png -->
+        <div
+          onclick="openImageLightbox('4. Virtual CAN Bus Simulation (Leaf_ZE1_VCU.slx)', 'แบบจำลองการรับส่งเฟรม CAN ผ่าน Virtual Channel 1 & 2 ตาม EV-can_ZE1.dbc', 'can_bus')"
+          class="group text-left rounded-xl border border-[#E5E7EB] bg-[#F7F7F8] overflow-hidden hover:border-[#2563EB] transition cursor-pointer"
+        >
+          <div class="aspect-video bg-white relative flex items-center justify-center border-b border-[#E5E7EB] overflow-hidden">
+            <img
+              id="img-slot-can_bus"
+              src="images/can_bus.png"
+              alt="4. Virtual CAN Bus Simulation (Leaf_ZE1_VCU.slx)"
+              class="w-full h-full object-contain p-2 transition duration-200 group-hover:scale-[1.02]"
+              onload="handleImgLoad(this, 'can_bus')"
+              onerror="handleImgError(this, 'can_bus')"
+            />
+            <button
+              type="button"
+              id="replace-btn-can_bus"
+              onclick="event.stopPropagation(); triggerSlotUpload('can_bus')"
+              class="hidden group-hover:inline-flex items-center gap-1 absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[#1A1A1A]/85 hover:bg-[#1A1A1A] text-white text-xs font-medium shadow-sm backdrop-blur-sm transition"
+            >
+              เปลี่ยนรูป
+            </button>
+            <div id="fallback-can_bus" class="hidden absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-[#F7F7F8]">
+              <span class="px-2.5 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[11px] text-[#4B5563]">images/can_bus.png</span>
+              <button
+                type="button"
+                onclick="event.stopPropagation(); triggerSlotUpload('can_bus')"
+                class="btn-press mt-2.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+              >
+                เลือกรูป .png จากเครื่อง
+              </button>
+            </div>
+          </div>
+          <div class="p-4">
+            <div class="font-bold text-sm text-[#1A1A1A] group-hover:text-[#2563EB] transition">4. Virtual CAN Bus Simulation</div>
+            <div class="text-xs text-[#4B5563] mt-1">แบบจำลองการรับส่งเฟรม CAN ผ่าน Virtual Channel 1 &amp; 2 ตาม EV-can_ZE1.dbc</div>
+            <div class="text-[11px] text-[#6B7280] mt-1 font-mono">Leaf_ZE1_VCU.slx</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="border-[#E5E7EB]" />
+
+    <!-- ===================================================================== -->
+    <!-- 5. TECHNICAL DETAILS & REFERENCES (ข้อมูลเชิงลึกและแหล่งอ้างอิง)        -->
+    <!-- ===================================================================== -->
+    <section id="references" class="py-12 scroll-mt-16">
+      <div class="mb-6">
+        <span class="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">04 / Technical Details &amp; References</span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-[#1A1A1A] mt-1">แหล่งอ้างอิง Nissan LEAF</h2>
+      </div>
+
+      <!-- Accordions for Technical Details -->
+      <div class="space-y-3 mb-10">
+        <!-- Accordion 1: CAN Bus Signals -->
+        <div class="rounded-xl border border-[#E5E7EB] bg-white overflow-hidden">
+          <button onclick="toggleAccordion('acc-can')" class="w-full px-5 py-4 flex items-center justify-between text-left font-semibold text-sm sm:text-base bg-[#F7F7F8] hover:bg-gray-100 transition">
+           
+
+        <!-- Accordion 2: Project Files -->
+        <div class="rounded-xl border border-[#E5E7EB] bg-white overflow-hidden">
+          <button onclick="toggleAccordion('acc-files')" class="w-full px-5 py-4 flex items-center justify-between text-left font-semibold text-sm sm:text-base bg-[#F7F7F8] hover:bg-gray-100 transition">
+            
+
+      <!-- References Section -->
+      <div class="rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8] p-4 sm:p-6">
+        <div class="mb-4">
+          <h3 class="font-bold text-lg text-[#1A1A1A]">แหล่งอ้างอิง Nissan LEAF ZE1 ที่ใช้ในการศึกษา (References)</h3>
+          <p class="text-xs text-[#4B5563] mt-1">กดเลือกหมวดหมู่เพื่อดูลิงก์เอกสารอ้างอิงของ Nissan LEAF 2024, MathWorks และฐานข้อมูล CAN ชุมชน</p>
+        </div>
+
+        <!-- Reference Category Tabs -->
+        <div class="flex flex-wrap gap-1.5 mb-4">
+          <button onclick="switchRefTab('ref-key')" id="btn-ref-key" class="ref-btn btn-press px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2563EB] text-white">1. Key ON/OFF (9)</button>
+          <button onclick="switchRefTab('ref-power')" id="btn-ref-power" class="ref-btn btn-press px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-[#E5E7EB] text-[#4B5563]">2. Power ON/OFF (8)</button>
+          <button onclick="switchRefTab('ref-gear')" id="btn-ref-gear" class="ref-btn btn-press px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-[#E5E7EB] text-[#4B5563]">3. Gear Control (9)</button>
+          <button onclick="switchRefTab('ref-torque')" id="btn-ref-torque" class="ref-btn btn-press px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-[#E5E7EB] text-[#4B5563]">4. Torque Control (14)</button>
+          <button onclick="switchRefTab('ref-can')" id="btn-ref-can" class="ref-btn btn-press px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-[#E5E7EB] text-[#4B5563]">5. CAN Bus &amp; DBC</button>
+        </div>
+
+        <!-- Ref 1: Key ON/OFF -->
+        <ol id="ref-key" class="ref-panel bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2 text-xs sm:text-sm list-decimal pl-8 text-[#4B5563]">
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2024/2024-nissan-leaf-owner-manual.pdf#page=332" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Owner's Manual — Power Switch Operation [TI-REF01]</a></li>
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2024/2024-nissan-leaf-owner-manual.pdf#page=333" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Owner's Manual — Power Switch Positions [TI-REF02]</a></li>
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2024/2024-nissan-leaf-owner-manual.pdf#page=334" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Owner's Manual — Immobilizer [TI-REF18]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Body%20%26%20Frame/Ignition%20Switch%2FSteering%20Lock/Security%20Control%20System%20%28With%20Intelligent%20Key%20System%29/Description/System/Intelligent%20Key%20System%2FReady%20Set%20Function/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Service Manual — Intelligent Key READY Set [TI-REF17 / S27]</a></li>
+          <li><a href="https://en.nissan.co.th/content/dam/Nissan/th/owners/OwnerManual-23MY/leaf/ZE1-A_OM21E00ZE1G0T_WEB-ENG.pdf" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Nissan Thailand ZE1 Owner's Manual [TM-REF20]</a></li>
+          <li><a href="https://www.mathworks.com/help/stateflow/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MathWorks Stateflow [G-REF09]</a></li>
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2024/2024-nissan-leaf-owner-manual.pdf#page=335" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Owner's Manual [TM-REF11]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/System/EV%20System%20Start%20Up%20Control/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF EV System Start Up Control [SI-REF01]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/System/Ready%20To%20Drive%20Indicator%20Lamp/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF READY to Drive Indicator Lamp [SI-REF03]</a></li>
+        </ol>
+
+        <!-- Ref 2: Power ON/OFF -->
+        <ol id="ref-power" class="ref-panel hidden bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2 text-xs sm:text-sm list-decimal pl-8 text-[#4B5563]">
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Battery%20Management%20Systems/EV%20Control%20System/System%20Description/System/High%20Voltage%20Power%20Supply%20Control/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Service Manual — High Voltage Power Supply Control [TI-REF03 / S05 / S15]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Converters%20and%20Controllers/EV%20Control%20System/System%20Description/System/High%20Voltage%20Power%20Supply%20Control/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF High Voltage Power Supply Control [TM-REF12]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Converters%20and%20Controllers/EV%20Control%20System/Ecu%20Diagnosis%20Information/VCM/Values%20On%20The%20Diagnosis%20Tool/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Service Manual — VCM Values [TI-REF04 / S16]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/System/EV%20System%20Start%20Up%20Control/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF EV System Start Up Control [SI-REF01]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Converters%20and%20Controllers/EV%20Control%20System/System%20Description/System/Electric%20Power%20Train%20System/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF Electric Power Train System [SI-REF05]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Battery%20Management%20Systems/EV%20Control%20System/System%20Description/Component%20Location/System%20Main%20Relay%201/Component%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF System Main Relay 1 [SI-REF06]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/System/Ready%20To%20Drive%20Indicator%20Lamp/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF READY to Drive Indicator Lamp [SI-REF03]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/Diagnosis%20System%20%28VCM%29/Consult%20Function/Diagnosis%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 LEAF CONSULT Diagnosis [SI-REF04]</a></li>
+        </ol>
+
+        <!-- Ref 3: Gear Control -->
+        <ol id="ref-gear" class="ref-panel hidden bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2 text-xs sm:text-sm list-decimal pl-8 text-[#4B5563]">
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Transmission/Automatic%20Trans/Automatic%20Transmission%20-%20Reduction%20Gear%20%282%20Of%202%29/Description/Component%20Location/Electric%20Shift%20Selector/Component%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Electric Shift Selector [G-REF01]</a></li>
+          <li><a href="https://zinref.ru/avtomobili/Nissan/216-Nissan_Leaf_2024_en_04600_raznie_16/011.htm" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Owner Manual, 2024 Leaf [G-REF02]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Transmission/Automatic%20Trans/Automatic%20Transmission%20-%20Reduction%20Gear%20%282%20Of%202%29/Description/Outline/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Reduction Gear Outline [G-REF03]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Transmission/Automatic%20Trans/Automatic%20Transmission%20-%20Reduction%20Gear%20%282%20Of%202%29/Description/Component%20Location/Shift%20Position%20Warning%20Buzzer/Component%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Shift Position Warning Buzzer [G-REF04]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Transmission/Automatic%20Trans/Automatic%20Transmission%20-%20Electric%20Shift%20%281%20Of%202%29/Ecu%20Diagnosis%20Information/Electric%20Shift%20Control%20Module/Physical%20Values/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Electric Shift Control Module Physical Values [G-REF05]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/Component%20Location/VCM/Component%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">VCM Component Description [G-REF06]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Transmission/Automatic%20Trans/Automatic%20Transmission%20-%20Electric%20Shift%20%282%20Of%202%29/Description/Component%20Location/Shift%20Position%20Indicator/Component%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Shift Position Indicator [G-REF07]</a></li>
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2024/2024-nissan-leaf-quick-reference-guide.pdf" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 Nissan LEAF Quick Reference Guide [G-REF08]</a></li>
+          <li><a href="https://www.mathworks.com/help/stateflow/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MathWorks Stateflow [G-REF09]</a></li>
+        </ol>
+
+        <!-- Ref 4: Torque Control -->
+        <ol id="ref-torque" class="ref-panel hidden bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2 text-xs sm:text-sm list-decimal pl-8 text-[#4B5563]">
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Battery%20Management%20Systems/EV%20Control%20System/System%20Description/System/Motor%20Power%20Control/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Motor Power Control [T-REF01]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Electric%20Converters%20and%20Controllers/EV%20Control%20System/Ecu%20Diagnosis%20Information/VCM/Values%20On%20The%20Diagnosis%20Tool/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">VCM Data Monitor | Target motor torque [T-REF02]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Hybrid%2FElectric%20Powertrain/Battery%20Management%20Systems/EV%20Control%20System/System%20Description/System/Motor%20Regeneration%20Control/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Regenerative Brake Control; Regeneration Charge Control [T-REF03]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis/Hybrid%2FElectric%20Powertrain/Electric%20Motor%20Systems/EV%20Control%20System/System%20Description/Diagnosis%20System%20%28VCM%29/Consult%20Function/Diagnosis%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">CONSULT Data Monitor | Target motor torque [T-REF04]</a></li>
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/vehicle-brochures/2024/2024-nissan-nissan-leaf-brochure-en.pdf#page=6" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">2024 Nissan LEAF Brochure — Trim Level S (110 kW / 320 N·m) [T-REF05]</a></li>
+          <li><a href="https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2024/2024-nissan-leaf-owner-manual.pdf#page=478" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Regenerative Brake System; Ch.5 pp. 5-14 to 5-23 [T-REF06]</a></li>
+          <li><a href="https://lemon-manuals.gy/Nissan-Datsun/2024/Leaf%20S/Repair%20and%20Diagnosis%20%28Single%20Page%29/Brakes/Traction%20Control/Brake%20Control%20System%20%28VDC%2FTCS%2FAbs%29/System%20Description/System%20%28Brake%20Control%29/TCS%20Function/System%20Description/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">TCS Function | System Description [T-REF07]</a></li>
+          <li><a href="https://www.mathworks.com/help/autoblks/ug/explore-the-electric-vehicle-reference-application.html" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MathWorks EV Reference Application [T-REF08]</a></li>
+          <li><a href="https://www.mathworks.com/help/vdynblks/ref/mappedmotor.html" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MathWorks Mapped Motor — Electrical torque range [T-REF09]</a></li>
+          <li><a href="https://www.mdpi.com/1424-8220/21/12/3951" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MDPI Sensors 2021 — Section 3.1.2, Figure 10 [T-REF10]</a></li>
+          <li><a href="https://doi.org/10.3390/su14127378" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MDPI Sustainability 2022 — Section 4, Equations 12–13 [T-REF11]</a></li>
+          <li><a href="https://www.mathworks.com/help/simulink/slref/ratelimiter.html" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Simulink Rate Limiter [T-REF12]</a></li>
+          <li><a href="https://www.mathworks.com/help/simulink/slref/ratelimiterdynamic.html" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">Simulink Rate Limiter Dynamic [T-REF13]</a></li>
+          <li><a href="https://www.mathworks.com/help/stateflow/" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MathWorks Stateflow Chart Programming [T-REF14]</a></li>
+        </ol>
+
+        <!-- Ref 5: CAN Bus & DBC -->
+        <div id="ref-can" class="ref-panel hidden bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-3 text-xs sm:text-sm text-[#4B5563]">
+          <div class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <strong>หมายเหตุสำคัญ:</strong> ข้อมูล DBC และ CAN Log ของ Nissan LEAF ZE1 มาจากการศึกษาของชุมชน (Community Reverse-Engineered Database) เพื่อใช้ในการจำลองเพื่อการศึกษา ไม่ใช่ OEM Specification อย่างเป็นทางการจากผู้ผลิต
+          </div>
+          <ul class="list-disc pl-5 space-y-2">
+            <li><strong class="text-[#1A1A1A]">EV-can_ZE1.dbc &amp; Reference CAN Logs:</strong> ฐานข้อมูลนิยามข้อความ CAN ของชุมชน Nissan LEAF ZE1 (ใช้กำหนด Message ID, ตำแหน่งบิต, Factor/Offset และการตรวจ CRC8)</li>
+            <li><a href="https://www.mathworks.com/help/vnt/ug/build-can-communication-simulink-models.html" target="_blank" rel="noopener noreferrer" class="text-[#2563EB] hover:underline font-medium">MathWorks Vehicle Network Toolbox — Build CAN Communication Simulink Models</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- FOOTER                                                                -->
+    <!-- ===================================================================== -->
+    <footer class="pt-8 border-t border-[#E5E7EB] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div>
+        <div class="font-semibold text-sm text-[#1A1A1A]">Mini Project • Nissan LEAF ZE1 VCU &amp; CAN Bus Simulation</div>
+        <p class="text-xs text-[#4B5563] mt-1 max-w-lg">
+          แบบจำลองซอฟต์แวร์เพื่อการศึกษา (Partial Integration) สร้างขึ้นด้วย MATLAB/Simulink &amp; Stateflow ไม่ใช่ซอฟต์แวร์ OEM จริงของรถยนต์
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <!-- REPLACE LINKS: เปลี่ยน href="#" เป็นลิงก์ GitHub หรือลิงก์ดาวน์โหลดรายงานจริง -->
+        <a href="#" class="btn-press inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1A1A1A] text-white text-xs font-semibold hover:bg-gray-800">
+          GitHub Repository
+        </a>
+        <a href="#" class="btn-press inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F7F7F8] border border-[#E5E7EB] text-[#1A1A1A] text-xs font-semibold hover:border-gray-300">
+          ดาวน์โหลดเอกสารสรุป
+        </a>
+      </div>
+    </footer>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- LIGHTBOX MODAL (สำหรับขยายดูภาพในแกลเลอรี)                            -->
+  <!-- ===================================================================== -->
+  <div id="lightboxModal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeLightbox(event)">
+    <div class="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl border border-[#E5E7EB]" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#E5E7EB] bg-[#F7F7F8]">
+        <h3 id="lbTitle" class="font-bold text-sm sm:text-base text-[#1A1A1A]"></h3>
+        <button onclick="closeLightbox()" aria-label="ปิดหน้าต่าง" class="p-1.5 rounded-lg text-[#4B5563] hover:bg-gray-200">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div id="lbMedia" class="p-6 bg-white flex items-center justify-center min-h-[260px]"></div>
+      <div class="px-5 py-3.5 border-t border-[#E5E7EB] bg-[#F7F7F8] text-xs sm:text-sm text-[#4B5563]" id="lbDesc"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT (Interactive Simulator, Tabs, Accordions, Lightbox)        -->
+  <!-- ===================================================================== -->
+  <script>
+    // Mobile menu toggle
+    const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+    const mobileMenu = document.getElementById('mobileMenu');
+    mobileMenuBtn.addEventListener('click', () => mobileMenu.classList.toggle('hidden'));
+    document.querySelectorAll('.mobile-link').forEach(link => {
+      link.addEventListener('click', () => mobileMenu.classList.add('hidden'));
+    });
+
+    // -----------------------------------------------------------------------
+    // 1. TABS & ACCORDIONS & LIGHTBOX
+    // -----------------------------------------------------------------------
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(tabId).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('bg-[#2563EB]', 'text-white');
+        btn.classList.add('bg-[#F7F7F8]', 'text-[#4B5563]');
+      });
+      const activeBtn = document.getElementById('btn-' + tabId);
+      activeBtn.classList.remove('bg-[#F7F7F8]', 'text-[#4B5563]');
+      activeBtn.classList.add('bg-[#2563EB]', 'text-white');
+    }
+
+    function switchRefTab(refId) {
+      document.querySelectorAll('.ref-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(refId).classList.remove('hidden');
+
+      document.querySelectorAll('.ref-btn').forEach(btn => {
+        btn.classList.remove('bg-[#2563EB]', 'text-white', 'border-transparent');
+        btn.classList.add('bg-white', 'border', 'border-[#E5E7EB]', 'text-[#4B5563]');
+      });
+      const activeBtn = document.getElementById('btn-' + refId);
+      activeBtn.classList.remove('bg-white', 'border', 'border-[#E5E7EB]', 'text-[#4B5563]');
+      activeBtn.classList.add('bg-[#2563EB]', 'text-white');
+    }
+
+    function toggleAccordion(id) {
+      const el = document.getElementById(id);
+      const icon = document.getElementById('icon-' + id);
+      el.classList.toggle('open');
+      icon.classList.toggle('rotate-180');
+    }
+
+    // Local image slot management (supports both images/*.png and local file picker preview)
+    let activeUploadSlot = null;
+    const slotObjectUrls = {};
+
+    function handleImgLoad(imgEl, slotKey) {
+      imgEl.classList.remove('hidden');
+      imgEl.dataset.missing = 'false';
+      const fallback = document.getElementById('fallback-' + slotKey);
+      if (fallback) fallback.classList.add('hidden');
+    }
+
+    function handleImgError(imgEl, slotKey) {
+      imgEl.classList.add('hidden');
+      imgEl.dataset.missing = 'true';
+      const fallback = document.getElementById('fallback-' + slotKey);
+      if (fallback) fallback.classList.remove('hidden');
+    }
+
+    function triggerSlotUpload(slotKey) {
+      activeUploadSlot = slotKey;
+      const input = document.getElementById('singleFileInput');
+      input.value = '';
+      input.click();
+    }
+
+    function applyFileToSlot(slotKey, file) {
+      const imgEl = document.getElementById('img-slot-' + slotKey);
+      if (!imgEl) return;
+      if (slotObjectUrls[slotKey]) {
+        URL.revokeObjectURL(slotObjectUrls[slotKey]);
+      }
+      const objectUrl = URL.createObjectURL(file);
+      slotObjectUrls[slotKey] = objectUrl;
+      imgEl.src = objectUrl;
+    }
+
+    function handleSingleFileUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !activeUploadSlot) return;
+      applyFileToSlot(activeUploadSlot, file);
+      showUploadStatus(`โหลดรูป "${file.name}" เข้าสู่ช่อง ${activeUploadSlot} เรียบร้อยแล้ว`);
+    }
+
+    function handleBulkUpload(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+      const slotKeys = ['hero', 'key_power', 'gear_control', 'torque_control', 'can_bus'];
+      let matchedCount = 0;
+
+      files.forEach(file => {
+        const lower = file.name.toLowerCase();
+        const matchedKey = slotKeys.find(key => lower.includes(key));
+        if (matchedKey) {
+          applyFileToSlot(matchedKey, file);
+          matchedCount++;
+        }
+      });
+
+      if (matchedCount > 0) {
+        showUploadStatus(`นำเข้ารูปภาพจากโฟลเดอร์สำเร็จ ${matchedCount} รูป (จับคู่ชื่อไฟล์อัตโนมัติ)`);
+      } else {
+        showUploadStatus('ไม่พบชื่อไฟล์ที่ตรงกับ hero, key_power, gear_control, torque_control หรือ can_bus กรุณากดเลือกรูปทีละช่อง', true);
+      }
+    }
+
+    function showUploadStatus(msg, isWarn = false) {
+      const banner = document.getElementById('uploadStatusBanner');
+      if (!banner) return;
+      banner.textContent = msg;
+      banner.className = isWarn
+        ? 'mb-5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800 font-medium'
+        : 'mb-5 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-[#00A859] font-medium';
+      banner.classList.remove('hidden');
+    }
+
+    function openImageLightbox(title, desc, slotKey) {
+      const imgEl = document.getElementById('img-slot-' + slotKey);
+      document.getElementById('lbTitle').textContent = title;
+      document.getElementById('lbDesc').textContent = desc;
+      const mediaBox = document.getElementById('lbMedia');
+
+      if (!imgEl || imgEl.dataset.missing === 'true') {
+        mediaBox.innerHTML = `
+          <div class="text-center py-8 px-4">
+            <div class="text-sm font-semibold text-[#1A1A1A] mb-1">ยังไม่มีไฟล์ภาพในช่องนี้</div>
+            <div class="text-xs text-[#4B5563] mb-3">กดปุ่มด้านล่างเพื่อเลือกไฟล์ <span class="font-mono text-[#2563EB]">images/${slotKey}.png</span> จากเครื่องของคุณ</div>
+            <button type="button" onclick="closeLightbox(); triggerSlotUpload('${slotKey}')" class="btn-press px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">
+              เลือกรูป .png จากเครื่อง
+            </button>
+          </div>
+        `;
+      } else {
+        mediaBox.innerHTML = `<img src="${imgEl.src}" alt="${title}" class="max-h-[70vh] w-auto max-w-full object-contain rounded-lg" />`;
+      }
+
+      document.getElementById('lightboxModal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+      document.getElementById('lightboxModal').classList.add('hidden');
+      document.body.style.overflow = '';
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLightbox();
+    });
+
+    // -----------------------------------------------------------------------
+    // 2. INTERACTIVE VCU & CAN SIMULATOR
+    // -----------------------------------------------------------------------
+    const state = {
+      keyState: 0,          // 0: OFF, 1: ACC, 2: ON, 3: READY
+      powerState: 'OFF',    // 'OFF' | 'PRECHARGE' | 'PRECHARGE_DONE'
+      gear: 'P',            // 'P' | 'R' | 'N' | 'D' | 'B'
+      speed: 0,             // 0, 10, -10 km/h
+      warning: false,
+      hcmClock: 0,
+      statusMsg: 'พร้อมทดสอบ: กดปุ่ม Power (ขณะเหยียบเบรก + Key Valid) เพื่อเข้าสู่ READY'
+    };
+
+    const chkBrake = document.getElementById('chkBrake');
+    const chkKey = document.getElementById('chkKey');
+    const chkInv = document.getElementById('chkInv');
+    const sldApp = document.getElementById('sldApp');
+    const sldRpm = document.getElementById('sldRpm');
+    const sldCap = document.getElementById('sldCap');
+
+    // Simple CRC-8 (Poly 0x85, Init 0x00) for realistic CAN 0x1D4 visualization
+    function calcCrc8(bytes) {
+      let crc = 0x00;
+      for (let i = 0; i < 7; i++) {
+        crc ^= bytes[i];
+        for (let b = 0; b < 8; b++) {
+          crc = (crc & 0x80) ? ((crc << 1) ^ 0x85) & 0xFF : (crc << 1) & 0xFF;
+        }
+      }
+      return crc;
+    }
+
+    function updateSimUI() {
+      const brake = chkBrake.checked;
+      const keyValid = chkKey.checked;
+      const invReady = chkInv.checked;
+      const app = Number(sldApp.value);
+      const rpm = Number(sldRpm.value);
+      const cap = Number(sldCap.value);
+
+      document.getElementById('valApp').textContent = app;
+      document.getElementById('valRpm').textContent = rpm;
+      document.getElementById('valCap').textContent = cap;
+
+      // Update Power Sequence if currently in PRECHARGE and Inverter becomes ready
+      if (state.powerState === 'PRECHARGE' && invReady) {
+        state.powerState = 'PRECHARGE_DONE';
+        state.keyState = 3;
+        state.statusMsg = 'Inverter ยืนยันพร้อมแล้ว: จบ Precharge → เข้าสู่ READY (Main Relay 1 & 2 ON)';
+      }
+
+      // Relays
+      let main1 = false, main2 = false, precharge = false;
+      if (state.powerState === 'PRECHARGE') {
+        main2 = true; precharge = true; main1 = false;
+      } else if (state.powerState === 'PRECHARGE_DONE') {
+        main2 = true; precharge = false; main1 = true;
+      }
+
+      // HV Ready Permission
+      const hvReady = (state.powerState === 'PRECHARGE_DONE') && invReady;
+
+      // Torque Calculation (Nissan LEAF S: 110 kW / 320 N·m)
+      const omega = Math.max(1, (2 * Math.PI * rpm) / 60);
+      const motorLimit = Math.min(320, 110000 / omega);
+      const baseTorque = (app / 100) * motorLimit;
+      const calcTorque = Math.min(baseTorque, cap);
+
+      // Drive Permission Gate: READY + Gear D/B + HV Ready
+      const drivePerm = (state.keyState === 3) && (state.gear === 'D' || state.gear === 'B') && hvReady;
+      const finalTorque = drivePerm ? calcTorque : 0;
+
+      // Render Key State
+      const keyLabels = ['OFF (0)', 'ACC (1)', 'ON (2)', 'READY (3)'];
+      const outKey = document.getElementById('outKeyState');
+      outKey.textContent = keyLabels[state.keyState];
+      outKey.className = 'text-lg font-bold mt-0.5 ' + (state.keyState === 3 ? 'text-[#00A859]' : 'text-[#1A1A1A]');
+
+      // Render Gear & Warning
+      const gearNames = { P: 'P (Park)', R: 'R (Reverse)', N: 'N (Neutral)', D: 'D (Drive)', B: 'B (Regen)' };
+      document.getElementById('outGear').textContent = gearNames[state.gear];
+      document.getElementById('outWarningBadge').classList.toggle('hidden', !state.warning);
+
+      // Render Relays
+      setRelayUI('outMain1', main1);
+      setRelayUI('outMain2', main2);
+      setRelayUI('outPrecharge', precharge, true);
+
+      // Render Drive Permission
+      const permEl = document.getElementById('outDrivePerm');
+      if (drivePerm) {
+        permEl.textContent = 'Drive Permitted';
+        permEl.className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#00A859] border border-emerald-200';
+      } else {
+        permEl.textContent = 'Drive Inhibited';
+        permEl.className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-200';
+      }
+
+      // Render Torque
+      document.getElementById('outCalcTorque').textContent = calcTorque.toFixed(1);
+      document.getElementById('outFinalTorque').textContent = finalTorque.toFixed(1);
+      document.getElementById('simStatusMsg').textContent = state.statusMsg;
+
+      // Speed buttons highlight
+      [0, 10, -10].forEach(s => {
+        const id = s === 0 ? 'spd0' : (s === 10 ? 'spd10' : 'spdNeg10');
+        const btn = document.getElementById(id);
+        if (state.speed === s) {
+          btn.className = 'btn-press py-2 rounded-lg border border-[#2563EB] bg-blue-50 text-[#2563EB] text-xs font-semibold';
+        } else {
+          btn.className = 'btn-press py-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] text-[#4B5563] text-xs font-semibold';
+        }
+      });
+
+      // Build 8-byte CAN 0x1D4 frame (MotorAmpTorqueRequest: 12-bit BE at D2[7:0] + D3[7:4], factor 0.25)
+      state.hcmClock = (state.hcmClock + 1) % 4;
+      const rawTorque = Math.round(finalTorque / 0.25);
+      const d2 = (rawTorque >> 4) & 0xFF;
+      const d3 = (rawTorque & 0x0F) << 4;
+      const d4 = ((state.hcmClock & 0x03) << 6) | (hvReady ? 0x04 : 0x00);
+      const d5 = main1 ? 0x40 : 0x00;
+      const d6 = 0x8C;
+      const payload = [0x00, 0x00, d2, d3, d4, d5, d6, 0x00];
+      payload[7] = calcCrc8(payload);
+
+      document.getElementById('outCanRaw').textContent = rawTorque;
+      document.getElementById('outCanHex').textContent = payload
+        .map(b => b.toString(16).toUpperCase().padStart(2, '0'))
+        .join(' ');
+    }
+
+    function setRelayUI(id, isOn, isAmber = false) {
+      const el = document.getElementById(id);
+      el.textContent = isOn ? 'ON' : 'OFF';
+      if (isOn) {
+        el.className = 'text-xs font-bold mt-1 ' + (isAmber ? 'text-amber-600' : 'text-[#00A859]');
+      } else {
+        el.className = 'text-xs font-bold mt-1 text-gray-400';
+      }
+    }
+
+    // Power Button Rising Edge
+    document.getElementById('btnPower').addEventListener('click', () => {
+      const brake = chkBrake.checked;
+      const keyValid = chkKey.checked;
+      const invReady = chkInv.checked;
+      state.warning = false;
+
+      if (state.keyState === 3) {
+        // Turn OFF from READY
+        state.keyState = 0;
+        state.powerState = 'OFF';
+        if (state.speed === 0) state.gear = 'P';
+        state.statusMsg = 'ปิดระบบ (OFF): ตัดรีเลย์ไฟแรงสูงทั้งหมด และเข้าเกียร์ P อัตโนมัติขณะรถหยุด';
+      } else if (brake && keyValid) {
+        if (invReady) {
+          state.powerState = 'PRECHARGE_DONE';
+          state.keyState = 3;
+          state.statusMsg = 'เงื่อนไขครบ (Brake + Key + Inverter): จบ Precharge → เข้าสู่สถานะ READY';
+        } else {
+          state.powerState = 'PRECHARGE';
+          state.keyState = 0;
+          state.statusMsg = 'กำลัง Precharge: Main Relay 2 & Precharge ON แต่รอ Inverter Ready (ยังเข้า READY ไม่ได้)';
+        }
+      } else if (!brake) {
+        // Cycle OFF -> ACC -> ON -> OFF
+        state.keyState = (state.keyState + 1) % 3;
+        state.powerState = 'OFF';
+        state.statusMsg = 'กด Power โดยไม่เหยียบเบรก: เปลี่ยนสถานะตามลำดับ OFF → ACC → ON → OFF (ไม่จ่ายไฟ HV)';
+      } else {
+        // Brake pressed but Key invalid
+        state.statusMsg = 'ไม่มีกุญแจ Keyless ที่ถูกต้อง (Key Valid = 0): คงสถานะเดิม ไม่เริ่มจ่ายไฟแรงสูง';
+      }
+      updateSimUI();
+    });
+
+    // Gear Request (Shift-by-Wire Logic)
+    function requestGear(req) {
+      state.warning = false;
+
+      if (state.keyState !== 3) {
+        state.statusMsg = 'ไม่สามารถเปลี่ยนเกียร์ได้: รถต้องอยู่ในสถานะ READY (3) ก่อน';
+        updateSimUI();
+        return;
+      }
+
+      if (req === 'P') {
+        if (Math.abs(state.speed) > 5) {
+          state.warning = true;
+          state.statusMsg = 'Speed Interlock: ห้ามกดปุ่ม P ขณะรถวิ่งเกิน 5 km/h → คงเกียร์เดิม + แจ้งเตือน';
+        } else {
+          state.gear = 'P';
+          state.statusMsg = 'รถหยุดนิ่ง: เปลี่ยนเป็นเกียร์ P (Park) สำเร็จ';
+        }
+      } else if (state.gear === 'P' && (req === 'D' || req === 'R')) {
+        if (!chkBrake.checked) {
+          state.warning = true;
+          state.statusMsg = 'Brake Interlock: ต้องเหยียบเบรกก่อนออกจากเกียร์ P → คงเกียร์ P + แจ้งเตือน';
+        } else {
+          state.gear = req;
+          state.statusMsg = `เหยียบเบรกครบเงื่อนไข: เปลี่ยนจาก P เป็นเกียร์ ${req} สำเร็จ`;
+        }
+      } else if (state.gear === 'D' && req === 'R' && state.speed > 5) {
+        state.gear = 'N';
+        state.warning = true;
+        state.statusMsg = 'Speed Interlock: สั่งเกียร์ R ขณะเดินหน้า → ปลดเป็นเกียร์ N + แจ้งเตือน';
+      } else if (state.gear === 'R' && req === 'D' && state.speed < -5) {
+        state.gear = 'N';
+        state.warning = true;
+        state.statusMsg = 'Speed Interlock: สั่งเกียร์ D ขณะถอยหลัง → ปลดเป็นเกียร์ N + แจ้งเตือน';
+      } else if (state.gear === 'D' && req === 'B') {
+        state.gear = 'B';
+        state.statusMsg = 'สลับโหมดขับเคลื่อนเดินหน้า D → B (Regeneration)';
+      } else if (state.gear === 'B' && req === 'D') {
+        state.gear = 'D';
+        state.statusMsg = 'สลับโหมดขับเคลื่อนเดินหน้า B → D';
+      } else {
+        state.gear = req;
+        state.statusMsg = `เปลี่ยนตำแหน่งเกียร์เป็น ${req}`;
+      }
+      updateSimUI();
+    }
+
+    function setSpeed(s) {
+      state.speed = s;
+      updateSimUI();
+    }
+
+    // Presets matching the 4 integrated VCU + CAN test cases
+    function applyPreset(num) {
+      state.warning = false;
+      state.speed = 0;
+      if (num === 1) {
+        chkBrake.checked = true; chkKey.checked = true; chkInv.checked = true;
+        state.powerState = 'PRECHARGE_DONE'; state.keyState = 3; state.gear = 'D';
+        sldApp.value = 50; sldRpm.value = 1000; sldCap.value = 70;
+        state.statusMsg = 'กรณี 1 (ทำงานปกติ): READY + เกียร์ D + คันเร่ง 50% (160 N·m) ถูกจำกัดด้วย CAP เหลือ 70 N·m และส่งออก CAN 0x1D4';
+      } else if (num === 2) {
+        chkBrake.checked = true; chkKey.checked = true; chkInv.checked = false;
+        state.powerState = 'PRECHARGE'; state.keyState = 0; state.gear = 'P';
+        sldApp.value = 50; sldRpm.value = 1000; sldCap.value = 320;
+        state.statusMsg = 'กรณี 2 (ไฟ HV ไม่พร้อม): Inverter Ready = 0 → ค้าง Precharge, คง OFF และตัดแรงบิดเป็น 0 N·m';
+      } else if (num === 3) {
+        chkBrake.checked = false; chkKey.checked = true; chkInv.checked = true;
+        state.powerState = 'PRECHARGE_DONE'; state.keyState = 3; state.gear = 'P';
+        state.warning = true;
+        sldApp.value = 50; sldRpm.value = 1000; sldCap.value = 320;
+        state.statusMsg = 'กรณี 3 (ไม่เหยียบเบรก): Brake Interlock ล็อกคงเกียร์ P + Shift Warning = 1 และแรงบิด = 0 N·m';
+      } else if (num === 4) {
+        chkBrake.checked = true; chkKey.checked = true; chkInv.checked = false;
+        state.powerState = 'PRECHARGE_DONE'; state.keyState = 3; state.gear = 'D';
+        sldApp.value = 50; sldRpm.value = 1000; sldCap.value = 70;
+        state.statusMsg = 'กรณี 4 (ไฟ HV หลุดกลางทาง): สัญญาณ Inverter Ready หาย → ตัดสิทธิ์ขับเคลื่อน ลดแรงบิดจาก 70 → 0 N·m ทันที';
+      }
+      updateSimUI();
+    }
+
+    document.getElementById('simResetBtn').addEventListener('click', () => {
+      chkBrake.checked = true; chkKey.checked = true; chkInv.checked = true;
+      state.keyState = 0; state.powerState = 'OFF'; state.gear = 'P';
+      state.speed = 0; state.warning = false;
+      sldApp.value = 50; sldRpm.value = 1000; sldCap.value = 320;
+      state.statusMsg = 'รีเซ็ตเรียบร้อย: กดปุ่ม Power เพื่อเริ่มจำลองใหม่';
+      updateSimUI();
+    });
+
+    [chkBrake, chkKey, chkInv, sldApp, sldRpm, sldCap].forEach(el => {
+      el.addEventListener('input', updateSimUI);
+      el.addEventListener('change', updateSimUI);
+    });
+
+    // Initialize simulator on load
+    updateSimUI();
+  </script>
+</body>
+</html>
